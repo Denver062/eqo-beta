@@ -369,6 +369,8 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
         coords.push({ ...p, lat: p.lat!, lng: p.lng! });
       }
     }
+    // 낮은 진도부터 그리고 높은 진도를 뒤에 → DOM 순서상 높은 진도 아이콘이 위에 뜨도록
+    coords.sort((a, b) => a.scale - b.scale);
     return coords;
   }, [points, matchedStations]);
 
@@ -995,15 +997,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
         touchZoomRotate={interactive as any}
         touchPitch={interactive as any}
       >
-      {/* Main earthquake marker */}
-      {earthquakePosition && (
-        <Marker longitude={earthquakePosition[1]} latitude={earthquakePosition[0]} anchor="center">
-          {/* marker.png는 가운데 정렬된 X 아이콘: bottom이 아니라 center로 지점에 고정.
-              display:block은 인라인 img의 베이스라인 여백(약 6px)으로 이미지가 뜨는 것을 막는다. */}
-          <img src="/marker.png" alt="epicenter" style={{ display: 'block', width: 38, height: 38 }} />
-        </Marker>
-      )}
-
       {/* Points 마커 */}
       {pointCoords.map((pt, idx) => {
         const icon = getMagnitudeIcon(pt.scale, getIconPixelSizeForZoom(zoomLevel));
@@ -1134,6 +1127,16 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
           </React.Fragment>
         );
       })}
+
+      {/* Main earthquake marker — last child so the epicenter X paints above every
+          other marker (DOM order = z-order for maplibre markers) */}
+      {earthquakePosition && (
+        <Marker longitude={earthquakePosition[1]} latitude={earthquakePosition[0]} anchor="center">
+          {/* marker.png는 가운데 정렬된 X 아이콘: bottom이 아니라 center로 지점에 고정.
+              display:block은 인라인 img의 베이스라인 여백(약 6px)으로 이미지가 뜨는 것을 막는다. */}
+          <img src="/marker.png" alt="epicenter" style={{ display: 'block', width: 38, height: 38 }} />
+        </Marker>
+      )}
       </MapGL>
     </div>
   );

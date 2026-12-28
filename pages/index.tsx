@@ -582,20 +582,33 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
     const hasLive = !!latestEarthquakeData && (latestEarthquakeData as any).code === 551;
     if (!hasLive && initialEarthquakes && initialEarthquakes.length > 0) {
       const first = initialEarthquakes[0];
-      setDisplayedEarthquakeData({
+      let cancelled = false;
+      // 진원지/사이드바는 즉시 표시. points는 좌표 보정(관측점 이름 매칭/지오코딩이)
+      // 전부 끝난 뒤 한 번에 세팅 → 일부만 먼저 뜨고 나머지가 진도 순서대로
+      // 차례차례 나타나는 계단식 로드가 사라진다.
+      const base = {
         intensity: first.intensity,
         magnitude: first.magnitude,
         depth: first.depth,
         location: first.location,
-        tsunamiWarning: 'none',
+        tsunamiWarning: 'none' as const,
         recentEarthquakes: [],
         latitude: first.latitude,
         longitude: first.longitude,
-        points: first.points || [],
-      });
+        points: [] as NonNullable<typeof first.points>,
+      };
+      setDisplayedEarthquakeData(base);
       scheduleFit();
+      if ((first.points || []).length > 0) {
+        (async () => {
+          const enriched = await enrichPointsWithCoords(first.points || []);
+          if (cancelled) return;
+          setDisplayedEarthquakeData(prev => ({ ...prev, points: enriched }));
+        })();
+      }
+      return () => { cancelled = true; };
     }
-  }, [initialEarthquakes, isTemporaryDisplay, latestEarthquakeData]);
+  }, [initialEarthquakes, isTemporaryDisplay, latestEarthquakeData, enrichPointsWithCoords]);
 
   const [allEarthquakes, setAllEarthquakes] = useState<Earthquake[]>(initialEarthquakes);
   const [kmaEarthquakes, setKmaEarthquakes] = useState<Earthquake[]>([]);
