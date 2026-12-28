@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
 import { EarthquakeData } from '../types/p2pquake';
@@ -49,6 +49,7 @@ interface TransformedData {
   longitude: number | null;
   points?: { addr: string; isArea: boolean; pref: string; scale: number; lat?: number | null; lng?: number | null }[];
   source?: 'JMA' | 'KMA';
+  time?: string; // 표시 중인 지진의 발생 시각 — 최신 이벤트로만 갱신하기 위한 기준
 }
 
 const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
@@ -111,13 +112,17 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
     })();
 
     const points = data && 'points' in data ? data.points : [];
-    return { intensity, intensityText: undefined, magnitude, depth, location, tsunamiWarning, recentEarthquakes: [], latitude, longitude, points, source: 'JMA' };
+    return { intensity, intensityText: undefined, magnitude, depth, location, tsunamiWarning, recentEarthquakes: [], latitude, longitude, points, source: 'JMA', time: data.time };
   };
 
   const latestEarthquakeData = earthquakeData ? earthquakeData.find(item => item.code === 551) || null : null;
   const initialSidebarData = transformData(latestEarthquakeData);
 
   const [displayedEarthquakeData, setDisplayedEarthquakeData] = useState<TransformedData>(initialSidebarData);
+  const displayedRef = useRef<TransformedData>(displayedEarthquakeData);
+  useEffect(() => { // 표시 중인 이벤트 추적
+    displayedRef.current = displayedEarthquakeData;
+  }, [displayedEarthquakeData]);
   const [isTemporaryDisplay, setIsTemporaryDisplay] = useState(false);
   const [remainingTime, setRemainingTime] = useState(0);
   const [displaySessionId, setDisplaySessionId] = useState(0);
@@ -405,8 +410,22 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
   useEffect(() => {
     if (!isTemporaryDisplay) {
       const update = async () => {
+        // 라이브 551 데이터가 아직 없으면(히스토리 로드 전/429 차단) 화면을
+        // 빈 상태로 덮어쓰지 않는다 — 초기 표시는 SSR 최신 이벤트 효과가 담당.
+        if (!latestEarthquakeData) return;
+        // 이미 표시 중인 것보다 오래된 이벤트로는 절대 되돌리지 않는다.
+        const cur = displayedRef.current;
+        if (cur?.time && latestEarthquakeData.time &&
+            new Date(latestEarthquakeData.time) < new Date(cur.time)) return;
         const base = transformData(latestEarthquakeData);
         const points = latestEarthquakeData && 'points' in latestEarthquakeData ? (latestEarthquakeData as any).points : [];
+        // 같은 이벤트가 같은 포인트 수로 이미 표시 중이면 아무것도 하지 않는다.
+        // 임시 표시 만료로 이 효과가 재실행될 때 불필요한 카메라 이동을 막는다.
+        if (cur.time && cur.time === latestEarthquakeData.time &&
+            (cur.points?.length ?? 0) === (points?.length ?? 0)) {
+          setMapInteractive(true);
+          return;
+        }
         if (points && points.length > 0) {
           const enriched = await enrichPointsWithCoords(points);
           setDisplayedEarthquakeData({ ...base, points: enriched });
@@ -582,6 +601,10 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
     const hasLive = !!latestEarthquakeData && (latestEarthquakeData as any).code === 551;
     if (!hasLive && initialEarthquakes && initialEarthquakes.length > 0) {
       const first = initialEarthquakes[0];
+      // 이미 같은 이벤트를 표시 중이면 재실행하지 않는다 — 임시 표시 만료로
+      // isTemporaryDisplay이 false로 돌아올 때 이 효과가 다시 돌며
+      // 카메라가 저절로 움직이는 것을 막는다
+      if (displayedRef.current?.time === first.time) return;
       let cancelled = false;
       // 진원지/사이드바는 즉시 표시. points는 좌표 보정(관측점 이름 매칭/지오코딩이)
       // 전부 끝난 뒤 한 번에 세팅 → 일부만 먼저 뜨고 나머지가 진도 순서대로
@@ -596,6 +619,7 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
         latitude: first.latitude,
         longitude: first.longitude,
         points: [] as NonNullable<typeof first.points>,
+        time: first.time,
       };
       setDisplayedEarthquakeData(base);
       scheduleFit();
@@ -603,7 +627,9 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
         (async () => {
           const enriched = await enrichPointsWithCoords(first.points || []);
           if (cancelled) return;
-          setDisplayedEarthquakeData(prev => ({ ...prev, points: enriched }));
+          // 아직 같은 이벤트를 표시 중일 때만 points를 합류 (더 최신 이벤트로
+          // 바뀐 뒤라면 구이벤트 좌표를 덮어쓰지 않는다)
+          setDisplayedEarthquakeData(prev => (prev.time === base.time ? { ...prev, points: enriched } : prev));
         })();
       }
       return () => { cancelled = true; };
@@ -657,11 +683,14 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
           intensityText: typeof e.intensityText === 'string' && e.intensityText ? e.intensityText : undefined,
           source: 'KMA' as const,
         }));
-        setKmaEarthquakes(mapped);
+        // 데이터가 실제로 바뀐 때만 상태를 갱신 — 매초 새 배열로 인한
+        // 의존성 효과 재실행/리렌더를 막는다
+        setKmaEarthquakes(prev =>
+          JSON.stringify(prev) === JSON.stringify(mapped) ? prev : mapped);
       } catch {} 
     };
     load();
-    const id = setInterval(load, 1000);
+    const id = setInterval(load, 60000);
     return () => { mounted = false; clearInterval(id); };
   }, []);
 
@@ -670,7 +699,34 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
     .sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime())
     .slice(0, 30);
 
+  // 새로고침 시: KMA(한국) 지진이 현재 표시 중인 것보다 최신이면 그것을 표시
+  // (JMA만 초기 표시 대상으로 쓰면 전체 최신이 빠져 보였던 문제 해결)
+  useEffect(() => {
+    if (isTemporaryDisplay) return;
+    if (kmaEarthquakes.length === 0) return;
+    const latestKma = kmaEarthquakes.reduce((a, b) =>
+      new Date(b.time).getTime() > new Date(a.time).getTime() ? b : a);
+    const cur = displayedRef.current;
+    if (cur?.time && new Date(latestKma.time).getTime() <= new Date(cur.time).getTime()) return;
+    setDisplayedEarthquakeData({
+      intensity: latestKma.intensity,
+      intensityText: latestKma.intensityText,
+      magnitude: latestKma.magnitude,
+      depth: latestKma.depth,
+      location: latestKma.location,
+      tsunamiWarning: 'none',
+      recentEarthquakes: [],
+      latitude: latestKma.latitude ?? null,
+      longitude: latestKma.longitude ?? null,
+      points: [],
+      source: 'KMA',
+      time: latestKma.time,
+    });
+    if (!userNavigating) scheduleFit();
+  }, [kmaEarthquakes, isTemporaryDisplay, userNavigating]);
+
   const timerRef = useRef<NodeJS.Timeout | null>(null);
+  const preTempDisplayRef = useRef<TransformedData | null>(null);
 
   const handleEarthquakeClick = async (earthquake: Earthquake) => {
     if (timerRef.current) {
@@ -691,8 +747,11 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
       longitude: earthquake.longitude,
       points: enrichedPoints,
       source: earthquake.source,
+      time: earthquake.time,
     };
 
+    // 임시 표시 직전 상태를 저장해 두었다가 만료 시 그대로 되돌린다.
+    preTempDisplayRef.current = displayedRef.current;
     setDisplayedEarthquakeData(newDisplayedData);
     setIsTemporaryDisplay(true);
     setRemainingTime(15);
@@ -716,8 +775,10 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
           if (prevTime <= 1) {
             clearInterval(timerRef.current!);
             setIsTemporaryDisplay(false);
-            setDisplayedEarthquakeData(transformData(latestEarthquakeData));
-            scheduleFit();
+            const restore = preTempDisplayRef.current ?? transformData(latestEarthquakeData);
+            setDisplayedEarthquakeData(restore);
+            // 카메라는 움직이지 않는다 — 만료 시점에 화면이 저절로 날아다니는
+            // 당황스러운 줌 점프를 막기 위해 fit을 호출하지 않는다
             setMapInteractive(true);
             return 0;
           }
@@ -734,6 +795,18 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
       }
     };
   }, [isTemporaryDisplay, isLoading, latestEarthquakeData, displaySessionId]);
+
+  // 쓰나미 구역 배열의 참조를 안정화한다. 매 렌더 새 배열을 넘기면
+  // Map 내부의 tsunamiAreas 의존 효과가 렌더마다 재실행되어 setTsunamiFeatures
+  // → fit 효과 재실행 → 카메라 자체 이동의 연쇄가 생긴다 (임시 표시 카운트다운처럼
+  // 무관한 리렌더가 매초 나는 상황에서 특히 문제).
+  const tsunamiAreasMemo = useMemo(() => {
+    const td: any = tsunamiData as any;
+    if (td && td.code === 552 && !td.cancelled && Array.isArray(td.areas)) {
+      return td.areas.map((a: any) => ({ name: a.name, grade: a.grade, height: a?.maxHeight?.value }));
+    }
+    return [] as any[];
+  }, [tsunamiData]);
 
   return (
     <div className={styles.container}>
@@ -781,13 +854,7 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
                   wolfxSc={wolfxSc}
                   wolfxCenc={wolfxCenc}
                   wolfxFj={wolfxFj}
-                  tsunamiAreas={(function(){
-                    const td:any = tsunamiData as any;
-                    if (td && td.code === 552 && !td.cancelled && Array.isArray(td.areas)) {
-                      return td.areas.map((a:any)=>({ name: a.name, grade: a.grade, height: a?.maxHeight?.value }));
-                    }
-                    return [] as any[];
-                  })()}
+                  tsunamiAreas={tsunamiAreasMemo}
                   interactive={mapInteractive}
                   onUserInteracted={() => setUserNavigating(true)}
                   disableAutoFit={userNavigating}

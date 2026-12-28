@@ -1,7 +1,7 @@
 import React, { useEffect, useContext, useState, useCallback, useMemo, useRef } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import MapGL, { Marker, Popup, Source, Layer, MapRef } from 'react-map-gl/maplibre';
-import { setWorkerUrl } from 'maplibre-gl';
+import { setWorkerUrl, LngLatBounds } from 'maplibre-gl';
 
 // MapLibre v5+/v6 computes its worker URL dynamically, which Turbopack does
 // not emit as an asset (worker 404s -> no tiles render). Serve the worker from
@@ -698,7 +698,8 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     let cancelled = false;
     const run = async () => {
       if (!tsunamiAreas || tsunamiAreas.length === 0) {
-        setTsunamiFeatures([]);
+        // 내용이 없는데 참조만 새 배열이면 재렌더/fit 연쇄가 생기므로 유지한다
+        setTsunamiFeatures(prev => (prev.length === 0 ? prev : []));
         return;
       }
       const features: TsunamiFeature[] = [];
@@ -718,7 +719,8 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
         const to: [number, number] = [pt.lng, pt.lat + deltaLat / 2];
         features.push({ lon: pt.lng, lat: pt.lat, label: `${height ?? ''}m`, meters: (height ?? null) as number | null, color: colorForGrade(area.grade), z: zIndexForGrade((area as any).grade), from, to });
       }
-      if (!cancelled) setTsunamiFeatures(features);
+      if (!cancelled) setTsunamiFeatures(prev =>
+        JSON.stringify(prev) === JSON.stringify(features) ? prev : features);
     };
     run();
     return () => { cancelled = true; };
@@ -903,6 +905,41 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     },
   };
 
+  // 자동 카메라 공통 헬퍼:
+  // - fitBounds에 maxZoom 상한 → 좌표가 몰린 작은 이벤트에서 과도하게 확대되지 않음
+  // - 대상 영역이 이미 뷰포트 안에 있으면 스킵 → scheduleFit의 이중 fit/폴링
+  //   갱신에 의한 카메라 떨림 제거
+  const fitToCoords = useCallback((coords: [number, number][], padding: number) => {
+    const map = mapRef.current?.getMap();
+    if (!map || coords.length === 0) return;
+    try {
+      const { width, height } = map.getCanvas();
+      if (coords.length === 1) {
+        const p = map.project(coords[0] as any);
+        if (p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= height && map.getZoom() >= 7) return;
+        map.flyTo({ center: coords[0] as any, zoom: 9, duration: 500 } as any);
+        return;
+      }
+      const lngs = coords.map(c => c[0]);
+      const lats = coords.map(c => c[1]);
+      const bounds = new LngLatBounds(
+        [Math.min(...lngs), Math.min(...lats)] as any,
+        [Math.max(...lngs), Math.max(...lats)] as any,
+      );
+      const b = bounds.toArray() as [[number, number], [number, number]];
+      const margin = Math.min(padding, 40);
+      const corners: [number, number][] = [
+        [b[0][0], b[0][1]], [b[0][0], b[1][1]], [b[1][0], b[0][1]], [b[1][0], b[1][1]],
+      ];
+      const allInside = corners.every(([lng, lat]) => {
+        const pt = map.project([lng, lat] as any);
+        return pt.x >= margin && pt.x <= width - margin && pt.y >= margin && pt.y <= height - margin;
+      });
+      if (allInside) return;
+      map.fitBounds(b as any, { padding, duration: 600, maxZoom: 9, minZoom: 3.5 } as any);
+    } catch {}
+  }, []);
+
   // fitBounds 처리
   useEffect(() => {
     if (disableAutoFit) return;
@@ -919,20 +956,7 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     }
     if (coords.length === 0) return;
     if (!mapRef.current) return;
-
-    if (coords.length === 1) {
-      mapRef.current.getMap().flyTo({ center: coords[0] as any, zoom: 9, duration: 500 } as any);
-      return;
-    }
-    const lngs = coords.map(c => c[0]);
-    const lats = coords.map(c => c[1]);
-    const minLng = Math.min(...lngs);
-    const maxLng = Math.max(...lngs);
-    const minLat = Math.min(...lats);
-    const maxLat = Math.max(...lats);
-    try {
-      mapRef.current.getMap().fitBounds([[minLng, minLat], [maxLng, maxLat]] as any, { padding: 50, duration: 600 } as any);
-    } catch {}
+    fitToCoords(coords, 50);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fitKey, tsunamiFeatures, disableAutoFit]);
 
@@ -946,15 +970,8 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     const epic = earthquakePosition ?? eewEpicenterPosition ?? wolfxJmaEpicenter ?? wolfxScEpicenter ?? wolfxFjEpicenter ?? wolfxCencEpicenter ?? null;
     if (epic) coords.push([epic[1], epic[0]]);
     if (coords.length === 0) return;
-    try {
-      const lngs = coords.map(c => c[0]);
-      const lats = coords.map(c => c[1]);
-      const minLng = Math.min(...lngs);
-      const maxLng = Math.max(...lngs);
-      const minLat = Math.min(...lats);
-      const maxLat = Math.max(...lats);
-      mapRef.current.getMap().fitBounds([[minLng, minLat], [maxLng, maxLat]] as any, { padding: 70, duration: 600 } as any);
-    } catch {}
+    fitToCoords(coords, 70);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tsunamiFeatures, disableAutoFit]);
 
   const [hoveredPointIdx, setHoveredPointIdx] = useState<number | null>(null);
