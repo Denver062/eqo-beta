@@ -1118,7 +1118,12 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
                 background: color,
                 borderRadius: pxWidth/2,
                 boxShadow: '0 0 0 2px #ffffff',
-                transform: `translate(calc(-50% + ${f.offsetPx}px), -50%) rotate(${f.angleDeg}deg)`,
+                // anchor="center" 이미 자식 박스를 지점에 정렬하므로 여기서는
+                // 바닥 중심이 지점에 오도록 위로 반 높이만 옮긴다.
+                // 회전 축도 바닥 중심(관측점)으로 잡아 확대/축소(막대 높이 변화)와
+                // 무관하게 항상 같은 지점에 고정되게 한다.
+                transform: `translate(${f.offsetPx}px, -50%) rotate(${f.angleDeg}deg)`,
+                transformOrigin: '50% 100%',
                 zIndex: f.z,
                 position: 'relative',
               }} />
