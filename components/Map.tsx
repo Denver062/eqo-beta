@@ -1,6 +1,6 @@
 import React, { useEffect, useContext, useState, useCallback, useMemo, useRef } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import MapGL, { Marker, Popup, Source, Layer, MapRef } from 'react-map-gl';
+import MapGL, { Marker, Popup, Source, Layer, MapRef } from 'react-map-gl/maplibre';
 import styles from '../styles/Map.module.css';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { useLoading } from '../contexts/LoadingContext';
@@ -977,7 +977,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
       )}
       <MapGL
         ref={mapRef}
-        mapLib={import('maplibre-gl') as unknown as any}
         initialViewState={{ longitude: defaultPosition[1], latitude: defaultPosition[0], zoom: 5 }}
         mapStyle={mapStyleUrl}
         onMove={(e) => setZoomLevel(e.viewState.zoom)}
@@ -989,7 +988,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
         keyboard={interactive as any}
         touchZoomRotate={interactive as any}
         touchPitch={interactive as any}
-        attributionControl
       >
       {/* Main earthquake marker */}
       {earthquakePosition && (

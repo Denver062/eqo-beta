@@ -1,5 +1,5 @@
 import type { NextApiRequest, NextApiResponse } from 'next';
-import * as cheerio from 'cheerio';
+import { parse } from 'node-html-parser';
 
 type KmaEarthquake = {
   time: string; // ISO string (UTC)
@@ -54,13 +54,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return;
     }
     const html = await resp.text();
-    const $ = cheerio.load(html);
+    const root = parse(html);
 
     const events: KmaEarthquake[] = [];
-    $('#excel_body tbody tr').each((_i, tr) => {
-      const tds = $(tr).find('td');
+    root.querySelectorAll('#excel_body tbody tr').forEach((tr) => {
+      const tds = tr.querySelectorAll('td');
       if (tds.length === 0) return;
-      const get = (idx: number) => $(tds[idx])?.text()?.trim() ?? '';
+      const get = (idx: number) => tds[idx]?.text?.trim() ?? '';
       // Column mapping based on referenced Go implementation
       const timeStr = get(1);
       const magStr = get(2);

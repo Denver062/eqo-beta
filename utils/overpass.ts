@@ -38,7 +38,7 @@ const osmtogeojson = (data: OverpassApiResponse): L.GeoJSON => {
 
   data.elements.forEach(element => {
     let geometry: GeoJSON.Geometry | null = null;
-    let properties: GeoJSON.GeoJsonProperties = element.tags;
+    const properties: GeoJSON.GeoJsonProperties = element.tags;
 
     if (element.type === 'node') {
       geometry = {

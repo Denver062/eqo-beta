@@ -43,10 +43,17 @@ export default MyApp;
 
 const WolfxStatusWidget = () => {
   const ws = useWebSocket();
+  const [showRaw, setShowRaw] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  // Drive the elapsed-seconds display with a ticking clock state instead of
+  // calling Date.now() during render (impure), so the widget updates live too.
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
   if (!ws) return null;
   const { wolfxStatus, wolfxJma, wolfxSc, wolfxFj, wolfxCenc } = ws as any;
-  const [showRaw, setShowRaw] = useState(false);
-  const ago = (ts: number | null) => (ts ? Math.max(0, Math.floor((Date.now() - ts) / 1000)) : null);
+  const ago = (ts: number | null) => (ts ? Math.max(0, Math.floor((now - ts) / 1000)) : null);
   const jAgo = ago(wolfxStatus.jmaLast);
   const sAgo = ago(wolfxStatus.scLast);
   const fAgo = ago(wolfxStatus.fjLast);

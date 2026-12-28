@@ -35,14 +35,16 @@ const WaveOverlay: React.FC<Props> = ({ center, originTimeMs, depthKm, getRadius
     return Math.hypot(p1.x - p0.x, p1.y - p0.y);
   };
 
-  const draw = () => {
+  const draw = (rafTimeMs?: number) => {
     const canvas = canvasRef.current;
     if (!canvas || !center || !originTimeMs) return;
     fitCanvasToMap();
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const now = Date.now();
+    // Use the requestAnimationFrame timestamp (converted to epoch via
+    // performance.timeOrigin) instead of Date.now() so the draw step stays pure.
+    const now = (rafTimeMs ?? 0) + performance.timeOrigin;
     const elapsedSec = Math.max(0, (now - originTimeMs) / 1000);
 
     // Compute radii in meters using provided travel-time function

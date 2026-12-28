@@ -99,7 +99,7 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
     const longitude = hypocenter.longitude || null;
     const domesticTsunami = earthquake.domesticTsunami || 'None';
 
-    let tsunamiWarning: TransformedData['tsunamiWarning'] = (() => {
+    const tsunamiWarning: TransformedData['tsunamiWarning'] = (() => {
       // Prefer explicit tsunami feed if available
       if (tsunamiData && tsunamiData.code === 552 && !tsunamiData.cancelled) {
         const hasWarning = (tsunamiData.areas || []).some((a: any) => a.grade === 'Warning');

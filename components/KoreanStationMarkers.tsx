@@ -227,7 +227,7 @@ export const KoreanStationMarkers: React.FC<KoreanStationMarkersProps> = ({ poin
         const stationId = id.split('-')[0];
         const station = stations.find(s => String(s.id) === stationId);
         if (station) {
-          const newRadius = getMarkerStyle(station.mmi, newZoom).radius;
+          const newRadius = getMarkerStyle(station.mmi, newZoom).radius ?? 0;
           if (marker.setRadius) {
             marker.setRadius(newRadius);
           } else {
