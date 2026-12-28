@@ -1,6 +1,12 @@
 import React, { useEffect, useContext, useState, useCallback, useMemo, useRef } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import MapGL, { Marker, Popup, Source, Layer, MapRef } from 'react-map-gl/maplibre';
+import { setWorkerUrl } from 'maplibre-gl';
+
+// MapLibre v5+/v6 computes its worker URL dynamically, which Turbopack does
+// not emit as an asset (worker 404s -> no tiles render). Serve the worker from
+// /public instead (kept in sync by scripts/sync-maplibre-worker.mjs).
+setWorkerUrl('/maplibre-gl-worker.mjs');
 import styles from '../styles/Map.module.css';
 import { ThemeContext } from '../contexts/ThemeContext';
 import { useLoading } from '../contexts/LoadingContext';
