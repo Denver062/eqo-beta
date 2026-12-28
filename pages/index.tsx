@@ -13,6 +13,7 @@ import styles from '../styles/Home.module.css';
 import { playAlertTone } from '../lib/alertTone';
 import { useWebSocket } from '../contexts/WebSocketContext';
 import type { WolfxJmaEew, WolfxScEew, WolfxCencEew, WolfxFjEew } from '../types/wolfx';
+import { buildStationNameIndex, matchStationByName, type StationNameIndex } from '../lib/jma-stations';
 
 import Sidebar from '../components/Sidebar';
 
@@ -128,7 +129,23 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
   const fitRetryTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const fitRetryTimeoutRef2 = useRef<NodeJS.Timeout | null>(null);
   const majorToneLoopRef = useRef<NodeJS.Timeout | null>(null);
+  const stationIndexRef = useRef<StationNameIndex>(new Map());
   const [isPewsAvailable, setIsPewsAvailable] = useState<boolean>(true);
+
+  // Load JMA stations.json name index for fast local name substitution (no external geocoding)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const res = await fetch('/api/jma-stations');
+        const json = await res.json();
+        if (!cancelled && json?.success && Array.isArray(json.data?.points)) {
+          stationIndexRef.current = buildStationNameIndex(json.data.points);
+        }
+      } catch {}
+    })();
+    return () => { cancelled = true; };
+  }, []);
   const { isLoading, setIsLoading } = useLoading();
 
   const scheduleFit = () => {
@@ -211,9 +228,14 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
       rawPoints.forEach((point, idx) => {
         if (point.lat !== undefined && point.lat !== null && point.lng !== undefined && point.lng !== null) {
           coordinatesByKey.set(addressKeyOf(point), { lat: point.lat, lng: point.lng });
+          return;
+        }
+        // First try local name substitution against JMA stations.json
+        const match = matchStationByName(point.addr, stationIndexRef.current);
+        if (match) {
+          coordinatesByKey.set(addressKeyOf(point), { lat: match.latitude, lng: match.longitude });
         } else {
-          const addressKey = addressKeyOf(point);
-          pointsNeedingCoords.push({ idx, point, addressKey });
+          pointsNeedingCoords.push({ idx, point, addressKey: addressKeyOf(point) });
         }
       });
 
@@ -221,18 +243,20 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
 
       // Batch fetch from Supabase cache
       const uniqueKeys = Array.from(new Set(pointsNeedingCoords.map(p => p.addressKey)));
-      try {
-        const { data: cachedRows } = await supabase
-          .from('geocoded_locations')
-          .select('address, lat, lng')
-          .in('address', uniqueKeys);
-        if (cachedRows) {
-          for (const row of cachedRows) {
-            coordinatesByKey.set(row.address, { lat: row.lat, lng: row.lng });
+      if (supabase) {
+        try {
+          const { data: cachedRows } = await supabase
+            .from('geocoded_locations')
+            .select('address, lat, lng')
+            .in('address', uniqueKeys);
+          if (cachedRows) {
+            for (const row of cachedRows) {
+              coordinatesByKey.set(row.address, { lat: row.lat, lng: row.lng });
+            }
           }
+        } catch (e) {
+          // ignore cache fetch errors, proceed with geocoding
         }
-      } catch (e) {
-        // ignore cache fetch errors, proceed with geocoding
       }
 
       // Filter those still needing external geocoding
@@ -350,7 +374,7 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
       }
 
       // Bulk insert new geocoded results (best-effort)
-      if (resultsToInsert.length > 0) {
+      if (supabase && resultsToInsert.length > 0) {
         try {
           await supabase.from('geocoded_locations').insert(resultsToInsert);
         } catch (e) {

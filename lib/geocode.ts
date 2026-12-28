@@ -8,11 +8,18 @@ export interface GeocodeResult {
 
 export async function geocodeLocation(location: string): Promise<GeocodeResult | null> {
   // 1. 먼저 캐시에서 조회
-  const { data: cachedData, error } = await supabase
-    .from('location_cache')
-    .select('*')
-    .eq('query', location)
-    .single();
+  type CachedRow = { formatted_address: string; latitude: number; longitude: number };
+  let cachedData: CachedRow | null = null;
+  let error: unknown = null;
+  if (supabase) {
+    const res = await supabase
+      .from('location_cache')
+      .select('*')
+      .eq('query', location)
+      .single();
+    cachedData = (res.data as CachedRow | null) ?? null;
+    error = res.error;
+  }
 
   // 2. 캐시에 있으면 캐시된 데이터 반환
   if (cachedData && !error) {
@@ -52,6 +59,7 @@ export async function geocodeLocation(location: string): Promise<GeocodeResult |
 
   // 4. 결과를 캐시에 저장 (비동기로 처리, 실패해도 무시)
   try {
+    if (!supabase) return geocodeResult;
     await supabase
       .from('location_cache')
       .insert([

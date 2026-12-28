@@ -6,9 +6,17 @@ import { ThemeContext } from '../contexts/ThemeContext';
 import { useLoading } from '../contexts/LoadingContext';
 import { EEWData } from '../types/p2pquake';
 import type { WolfxJmaEew, WolfxScEew, WolfxCencEew, WolfxFjEew } from '../types/wolfx';
+import {
+  buildStationNameIndex,
+  matchStationByName,
+  type JmaStation,
+  type StationNameIndex,
+} from '../lib/jma-stations';
 
 // Default position for the map (Korea's center)
 const defaultPosition: [number, number] = [36.5, 127.5];
+
+const EMPTY_STATION_MATCHES: Array<{ point: Point; match: JmaStation }> = [];
 
 interface PEWSEarthquake {
   lat: number;
@@ -141,6 +149,9 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
   // Korean stations state
   interface KoreanStation { id: number; latitude: number; longitude: number; name: string; mmi?: number }
   const [krStations, setKrStations] = useState<KoreanStation[]>([]);
+  // JMA observation points from stations.json
+  const [jmaStations, setJmaStations] = useState<JmaStation[]>([]);
+  const [selectedStation, setSelectedStation] = useState<JmaStation | null>(null);
   // Calculate positions
   const earthquakePosition = earthquake.latitude && earthquake.longitude 
     ? [earthquake.latitude, earthquake.longitude] as [number, number] 
@@ -323,23 +334,37 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     }
   }, [isBlocked, blockUntil, fetchPewsData]);
 
-  // 지도에 표시할 주소 마커 좌표 상태
-  const [pointCoords, setPointCoords] = useState<Array<Point & { lat: number; lng: number }>>([]);
-
-  useEffect(() => {
-    if (points) {
-      const coords = points
-        .filter((p): p is Point & { lat: number; lng: number } => 
-          p.lat !== undefined && p.lng !== undefined && p.lat !== null && p.lng !== null
-        )
-        .map(p => ({
-          ...p,
-          lat: p.lat!,
-          lng: p.lng!
-        }));
-      setPointCoords(coords);
+  // JMA stations name index & p2pquake points matched by name
+  const stationNameIndex: StationNameIndex = useMemo(
+    () => buildStationNameIndex(jmaStations),
+    [jmaStations]
+  );
+  const matchedStations = useMemo(() => {
+    if (stationNameIndex.size === 0) return EMPTY_STATION_MATCHES;
+    const matched: Array<{ point: Point; match: JmaStation }> = [];
+    for (const point of points) {
+      const match = matchStationByName(point.addr, stationNameIndex);
+      if (match) matched.push({ point, match });
     }
-  }, [points]);
+    return matched;
+  }, [points, stationNameIndex]);
+
+  // 지도에 표시할 주소 마커 좌표
+  // JMA 관측점 이름이 대치된 점은 JMA 좌표를 쓰고, scale별 진도 아이콘으로 표시
+  const pointCoords = useMemo(() => {
+    if (!points) return [] as Array<Point & { lat: number; lng: number }>;
+    const matchByPoint = new Map(matchedStations.map(m => [m.point, m.match]));
+    const coords: Array<Point & { lat: number; lng: number }> = [];
+    for (const p of points) {
+      const match = matchByPoint.get(p);
+      if (match) {
+        coords.push({ ...p, lat: match.latitude, lng: match.longitude });
+      } else if (p.lat !== undefined && p.lng !== undefined && p.lat !== null && p.lng !== null) {
+        coords.push({ ...p, lat: p.lat!, lng: p.lng! });
+      }
+    }
+    return coords;
+  }, [points, matchedStations]);
 
   // 지도 스타일 설정 (MapLibre vector styles)
   const lightStyle = 'https://basemaps.cartocdn.com/gl/positron-gl-style/style.json';
@@ -461,6 +486,50 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
       'circle-opacity': 0.8,
       'circle-stroke-width': 1,
       'circle-stroke-color': theme === 'dark' ? '#FFFFFF' : '#000000',
+    },
+  };
+
+  // JMA observation point dots (from stations.json)
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const resp = await fetch('/api/jma-stations');
+        const json = await resp.json();
+        if (!cancelled && json && json.success && Array.isArray(json.data?.points)) {
+          setJmaStations(json.data.points);
+        }
+      } catch (_) {
+        // ignore network errors
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  const jmaStationsGeoJson = useMemo(() => ({
+    type: 'FeatureCollection',
+    features: jmaStations.map((pt) => ({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [pt.longitude, pt.latitude] },
+      properties: { code: pt.code, name: pt.name },
+    })),
+  }), [jmaStations]);
+
+  const jmaStationsCircleLayer: any = {
+    id: 'jma-station-dots',
+    type: 'circle',
+    paint: {
+      'circle-radius': [
+        'interpolate', ['linear'], ['zoom'],
+        3, 2.5,
+        6, 4,
+        10, 6,
+        14, 8,
+      ],
+      'circle-color': '#2563eb',
+      'circle-opacity': 0.95,
+      'circle-stroke-width': 1.5,
+      'circle-stroke-color': theme === 'dark' ? '#0b1220' : '#ffffff',
     },
   };
 
@@ -885,10 +954,27 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
   return (
     <div
       className={styles.mapContainer}
-      style={{ pointerEvents: interactive ? 'auto' : 'none' }}
+      style={{ position: 'relative', pointerEvents: interactive ? 'auto' : 'none' }}
       onMouseDown={() => { try { onUserInteracted && onUserInteracted(); } catch {} }}
       onTouchStart={() => { try { onUserInteracted && onUserInteracted(); } catch {} }}
     >
+      {jmaStations.length > 0 && (
+        <div style={{
+          position: 'absolute', top: 12, right: 12, zIndex: 2, pointerEvents: 'none',
+          background: theme === 'dark' ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.9)',
+          color: theme === 'dark' ? '#e5e7eb' : '#111827',
+          padding: '6px 10px', borderRadius: 6, fontSize: 12,
+          boxShadow: '0 1px 4px rgba(0,0,0,0.2)',
+        }}>
+          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#2563eb', marginRight: 6, verticalAlign: 'middle' }} />
+          JMA 관측점 {jmaStations.length.toLocaleString()}
+          {matchedStations.length > 0 && (
+            <div style={{ marginTop: 4 }}>
+              이름 대치 매칭 {matchedStations.length.toLocaleString()} (진도 아이콘)
+            </div>
+          )}
+        </div>
+      )}
       <MapGL
         ref={mapRef}
         mapLib={import('maplibre-gl') as unknown as any}
@@ -920,7 +1006,7 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
             <img
               src={icon.url}
               alt={pt.addr}
-              style={{ width: icon.size, height: icon.size, transform: 'translate(-50%, -50%)' }}
+              style={{ display: 'block', width: icon.size, height: icon.size }}
             />
           </Marker>
         );
@@ -965,6 +1051,41 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
         <Source id="pews-src" type="geojson" data={pewsGeoJson as any}>
           <Layer {...pewsCircleLayer} />
         </Source>
+      )}
+
+      {/* JMA observation point dots */}
+      {jmaStations.length > 0 && (
+        <Source id="jma-stations-src" type="geojson" data={jmaStationsGeoJson as any}>
+          <Layer
+            {...jmaStationsCircleLayer}
+            onClick={(e: any) => {
+              if (!interactive) return;
+              const feature = e.features && e.features[0];
+              if (!feature) return;
+              const [lon, lat] = (feature.geometry as any).coordinates as [number, number];
+              setSelectedStation({
+                code: String(feature.properties?.code ?? ''),
+                name: String(feature.properties?.name ?? ''),
+                pref: '',
+                latitude: lat,
+                longitude: lon,
+              });
+            }}
+          />
+        </Source>
+      )}
+      {selectedStation && interactive && (
+        <Popup
+          longitude={selectedStation.longitude}
+          latitude={selectedStation.latitude}
+          anchor="bottom"
+          onClose={() => setSelectedStation(null)}
+        >
+          <div style={{ color: '#111827', fontSize: 12, lineHeight: 1.4 }}>
+            <div style={{ fontWeight: 700 }}>{selectedStation.name}</div>
+            <div>{selectedStation.latitude.toFixed(4)}, {selectedStation.longitude.toFixed(4)}</div>
+          </div>
+        </Popup>
       )}
 
       {/* Korean stations layer */}
