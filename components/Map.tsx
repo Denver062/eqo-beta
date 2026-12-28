@@ -997,8 +997,10 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
       >
       {/* Main earthquake marker */}
       {earthquakePosition && (
-        <Marker longitude={earthquakePosition[1]} latitude={earthquakePosition[0]} anchor="bottom">
-          <img src="/marker.png" alt="epicenter" style={{ width: 38, height: 38 }} />
+        <Marker longitude={earthquakePosition[1]} latitude={earthquakePosition[0]} anchor="center">
+          {/* marker.png는 가운데 정렬된 X 아이콘: bottom이 아니라 center로 지점에 고정.
+              display:block은 인라인 img의 베이스라인 여백(약 6px)으로 이미지가 뜨는 것을 막는다. */}
+          <img src="/marker.png" alt="epicenter" style={{ display: 'block', width: 38, height: 38 }} />
         </Marker>
       )}
 
@@ -1019,27 +1021,27 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
       {/* EEW Epicenter & Wolfx fallbacks */}
       {eewEpicenterPosition && (
         <Marker longitude={eewEpicenterPosition[1]} latitude={eewEpicenterPosition[0]} anchor="center">
-          <img src="/globe.svg" alt="EEW epicenter" style={{ width: 20, height: 20 }} />
+          <img src="/globe.svg" alt="EEW epicenter" style={{ display: 'block', width: 20, height: 20 }} />
         </Marker>
       )}
       {!eewEpicenterPosition && wolfxJmaEpicenter && (
         <Marker longitude={wolfxJmaEpicenter[1]} latitude={wolfxJmaEpicenter[0]} anchor="center">
-          <img src="/globe.svg" alt="JMA EEW (Wolfx)" style={{ width: 20, height: 20 }} />
+          <img src="/globe.svg" alt="JMA EEW (Wolfx)" style={{ display: 'block', width: 20, height: 20 }} />
         </Marker>
       )}
       {!eewEpicenterPosition && !wolfxJmaEpicenter && wolfxScEpicenter && (
         <Marker longitude={wolfxScEpicenter[1]} latitude={wolfxScEpicenter[0]} anchor="center">
-          <img src="/globe.svg" alt="Sichuan EEW (Wolfx)" style={{ width: 20, height: 20 }} />
+          <img src="/globe.svg" alt="Sichuan EEW (Wolfx)" style={{ display: 'block', width: 20, height: 20 }} />
         </Marker>
       )}
       {!eewEpicenterPosition && !wolfxJmaEpicenter && !wolfxScEpicenter && wolfxFjEpicenter && (
         <Marker longitude={wolfxFjEpicenter[1]} latitude={wolfxFjEpicenter[0]} anchor="center">
-          <img src="/globe.svg" alt="Fujian EEW (Wolfx)" style={{ width: 20, height: 20 }} />
+          <img src="/globe.svg" alt="Fujian EEW (Wolfx)" style={{ display: 'block', width: 20, height: 20 }} />
         </Marker>
       )}
       {!eewEpicenterPosition && !wolfxJmaEpicenter && !wolfxScEpicenter && !wolfxFjEpicenter && wolfxCencEpicenter && (
         <Marker longitude={wolfxCencEpicenter[1]} latitude={wolfxCencEpicenter[0]} anchor="center">
-          <img src="/globe.svg" alt="CENC EEW (Wolfx)" style={{ width: 20, height: 20 }} />
+          <img src="/globe.svg" alt="CENC EEW (Wolfx)" style={{ display: 'block', width: 20, height: 20 }} />
         </Marker>
       )}
 
