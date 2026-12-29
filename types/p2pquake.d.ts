@@ -3,6 +3,7 @@ export type P2PQuakeData = (EarthquakeData | EEWData | StationIntensityData | Ts
 // 551: 지진 정보
 export interface EarthquakeData {
   code: 551;
+  id?: string;
   time: string;
   earthquake: {
     maxScale: number;

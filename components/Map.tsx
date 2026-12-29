@@ -1,6 +1,6 @@
 import React, { useEffect, useContext, useState, useCallback, useMemo, useRef } from 'react';
 import 'maplibre-gl/dist/maplibre-gl.css';
-import MapGL, { Marker, Popup, Source, Layer, MapRef } from 'react-map-gl/maplibre';
+import MapGL, { Marker, Source, Layer, MapRef } from 'react-map-gl/maplibre';
 import { setWorkerUrl, LngLatBounds } from 'maplibre-gl';
 
 // MapLibre v5+/v6 computes its worker URL dynamically, which Turbopack does
@@ -118,6 +118,7 @@ interface MapProps {
   interactive?: boolean; // 지도 상호작용 허용 여부
   onUserInteracted?: () => void; // 사용자가 지도를 조작했음을 알림
   disableAutoFit?: boolean; // 자동 맞춤 비활성화
+  regionalIntensityGeoJson?: any;
 }
 
 // New, simple bounds-fitting helper that only fits to provided points with a 50px padding
@@ -141,7 +142,7 @@ function getPewsCircleRadiusForZoom(zoom: number): number {
 
 // No collision shifting; render markers at their exact lat/lng
 
-const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, onPewsAvailableChange, wolfxJma, wolfxSc, wolfxCenc, wolfxFj, tsunamiAreas = [], interactive = true, onUserInteracted, disableAutoFit = false }) => {
+const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, onPewsAvailableChange, wolfxJma, wolfxSc, wolfxCenc, wolfxFj, tsunamiAreas = [], interactive = true, onUserInteracted, disableAutoFit = false, regionalIntensityGeoJson = null }) => {
   const { theme } = useContext(ThemeContext) as { theme: 'light' | 'dark' };
   const { setIsLoading } = useLoading();
   const [pewsData, setPewsData] = useState<PEWSEarthquake[]>([]);
@@ -157,7 +158,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
   const [krStations, setKrStations] = useState<KoreanStation[]>([]);
   // JMA observation points from stations.json
   const [jmaStations, setJmaStations] = useState<JmaStation[]>([]);
-  const [selectedStation, setSelectedStation] = useState<JmaStation | null>(null);
   // Calculate positions
   const earthquakePosition = earthquake.latitude && earthquake.longitude 
     ? [earthquake.latitude, earthquake.longitude] as [number, number] 
@@ -379,6 +379,50 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
   const darkStyle = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
   const mapStyleUrl = theme === 'light' ? lightStyle : darkStyle;
 
+  const regionIntensityFill = useMemo(() => {
+    if (!regionalIntensityGeoJson || regionalIntensityGeoJson.type !== 'FeatureCollection') {
+      return null;
+    }
+
+    const geoJson = regionalIntensityGeoJson;
+    return {
+      type: 'FeatureCollection',
+      features: (Array.isArray(geoJson.features) ? geoJson.features : []).map((feature: any) => ({
+        ...feature,
+        properties: {
+          ...(feature?.properties ?? {}),
+          code: String(feature?.properties?.code ?? ''),
+        },
+      })),
+    };
+  }, [regionalIntensityGeoJson]);
+
+  const regionalFillLayer: any = {
+    id: 'jma-region-intensity-fill',
+    type: 'fill',
+    paint: {
+      'fill-color': [
+        'match', ['get', 'intensity'],
+        '1', '#0041ff',
+        '2', '#00a0ff',
+        '3', '#00c800',
+        '4', '#ffe600',
+        '5-', '#ff9600',
+        '5+', '#ff0000',
+        '6-', '#a00000',
+        '6+', '#800000',
+        '7', '#400000',
+        'rgba(0,0,0,0)',
+      ],
+      'fill-opacity': [
+        'case',
+        ['has', 'intensity'], 0.72,
+        0,
+      ],
+      'fill-outline-color': '#1f2937',
+    },
+  };
+
   // 진도별 색상
   const getIntensityColor = (intensity: number) => {
     const colors = [
@@ -497,7 +541,7 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     },
   };
 
-  // JMA observation point dots (from stations.json)
+  // JMA station index used to resolve earthquake observation-point names and coordinates
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -513,33 +557,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
     })();
     return () => { cancelled = true; };
   }, []);
-
-  const jmaStationsGeoJson = useMemo(() => ({
-    type: 'FeatureCollection',
-    features: jmaStations.map((pt) => ({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [pt.longitude, pt.latitude] },
-      properties: { code: pt.code, name: pt.name },
-    })),
-  }), [jmaStations]);
-
-  const jmaStationsCircleLayer: any = {
-    id: 'jma-station-dots',
-    type: 'circle',
-    paint: {
-      'circle-radius': [
-        'interpolate', ['linear'], ['zoom'],
-        3, 2.5,
-        6, 4,
-        10, 6,
-        14, 8,
-      ],
-      'circle-color': '#2563eb',
-      'circle-opacity': 0.95,
-      'circle-stroke-width': 1.5,
-      'circle-stroke-color': theme === 'dark' ? '#0b1220' : '#ffffff',
-    },
-  };
 
   // --- Tsunami bars --------------------------------------------------------
   type TsunamiFeature = { lon: number; lat: number; label: string; meters: number | null; color: string; z: number; } & { from: [number, number]; to: [number, number] };
@@ -983,23 +1000,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
       onMouseDown={() => { try { onUserInteracted && onUserInteracted(); } catch {} }}
       onTouchStart={() => { try { onUserInteracted && onUserInteracted(); } catch {} }}
     >
-      {jmaStations.length > 0 && (
-        <div style={{
-          position: 'absolute', top: 12, right: 12, zIndex: 2, pointerEvents: 'none',
-          background: theme === 'dark' ? 'rgba(15,23,42,0.85)' : 'rgba(255,255,255,0.9)',
-          color: theme === 'dark' ? '#e5e7eb' : '#111827',
-          padding: '6px 10px', borderRadius: 6, fontSize: 12,
-          boxShadow: '0 1px 4px rgba(0,0,0,0.2)',
-        }}>
-          <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#2563eb', marginRight: 6, verticalAlign: 'middle' }} />
-          JMA 관측점 {jmaStations.length.toLocaleString()}
-          {matchedStations.length > 0 && (
-            <div style={{ marginTop: 4 }}>
-              이름 대치 매칭 {matchedStations.length.toLocaleString()} (진도 아이콘)
-            </div>
-          )}
-        </div>
-      )}
       <MapGL
         ref={mapRef}
         initialViewState={{ longitude: defaultPosition[1], latitude: defaultPosition[0], zoom: 5 }}
@@ -1027,6 +1027,13 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
           </Marker>
         );
       })}
+
+      {/* JMA regional seismic intensity polygons */}
+      {regionIntensityFill && (
+        <Source id="jma-region-intensity-src" type="geojson" data={regionIntensityFill as any}>
+          <Layer {...regionalFillLayer} />
+        </Source>
+      )}
 
       {/* EEW Epicenter & Wolfx fallbacks */}
       {eewEpicenterPosition && (
@@ -1067,41 +1074,6 @@ const EqoMap: React.FC<MapProps> = ({ earthquake, eewData, points = [], fitKey, 
         <Source id="pews-src" type="geojson" data={pewsGeoJson as any}>
           <Layer {...pewsCircleLayer} />
         </Source>
-      )}
-
-      {/* JMA observation point dots */}
-      {jmaStations.length > 0 && (
-        <Source id="jma-stations-src" type="geojson" data={jmaStationsGeoJson as any}>
-          <Layer
-            {...jmaStationsCircleLayer}
-            onClick={(e: any) => {
-              if (!interactive) return;
-              const feature = e.features && e.features[0];
-              if (!feature) return;
-              const [lon, lat] = (feature.geometry as any).coordinates as [number, number];
-              setSelectedStation({
-                code: String(feature.properties?.code ?? ''),
-                name: String(feature.properties?.name ?? ''),
-                pref: '',
-                latitude: lat,
-                longitude: lon,
-              });
-            }}
-          />
-        </Source>
-      )}
-      {selectedStation && interactive && (
-        <Popup
-          longitude={selectedStation.longitude}
-          latitude={selectedStation.latitude}
-          anchor="bottom"
-          onClose={() => setSelectedStation(null)}
-        >
-          <div style={{ color: '#111827', fontSize: 12, lineHeight: 1.4 }}>
-            <div style={{ fontWeight: 700 }}>{selectedStation.name}</div>
-            <div>{selectedStation.latitude.toFixed(4)}, {selectedStation.longitude.toFixed(4)}</div>
-          </div>
-        </Popup>
       )}
 
       {/* Korean stations layer */}

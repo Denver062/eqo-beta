@@ -2,6 +2,7 @@ import React, { useState, useEffect, useContext } from 'react';
 import styles from './Sidebar.module.css';
 import { Activity, Clock, Moon, Sun, AlertTriangle, MapPin, Zap, Layers, Timer, Target, Navigation, Settings } from 'lucide-react'; // Import icons from lucide-react
 import { ThemeContext } from '../contexts/ThemeContext';
+import WolfxStatusWidget from './WolfxStatusWidget';
 import { EEWData } from '../types/p2pquake';
 import type { WolfxJmaEew, WolfxScEew, WolfxCencEew, WolfxFjEew } from '../types/wolfx';
 
@@ -59,7 +60,8 @@ const Sidebar: React.FC<SidebarProps> = ({
   wolfxCenc,
   wolfxFj,
 }) => {
-  const { theme, toggleTheme } = useContext(ThemeContext);
+  const { theme, toggleTheme, language, setLanguage } = useContext(ThemeContext);
+  const t = (japanese: string, korean: string) => language === 'ko' ? korean : japanese;
   const [time, setTime] = useState<Date | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
@@ -72,13 +74,13 @@ const Sidebar: React.FC<SidebarProps> = ({
   const getTsunamiInfo = () => {
     switch (tsunamiWarning) {
       case 'major_warning':
-        return { text: '大津波警報', className: styles.tsunamiWarning_major_warning };
+        return { text: t('大津波警報', '대쓰나미 경보'), className: styles.tsunamiWarning_major_warning };
       case 'warning':
-        return { text: '津波警報', className: styles.tsunamiWarning_warning };
+        return { text: t('津波警報', '쓰나미 경보'), className: styles.tsunamiWarning_warning };
       case 'watch':
-        return { text: '津波注意報', className: styles.tsunamiWarning_watch };
+        return { text: t('津波注意報', '쓰나미 주의보'), className: styles.tsunamiWarning_watch };
       default:
-        return { text: '津波の心配なし', className: styles.tsunamiWarning_none };
+        return { text: t('津波の心配なし', '쓰나미 우려 없음'), className: styles.tsunamiWarning_none };
     }
   };
 
@@ -97,7 +99,7 @@ const Sidebar: React.FC<SidebarProps> = ({
 
   const convertIntensityToString = (intensityValue: number, isRecent: boolean = false): string => {
     if (intensityValue < 0) {
-      return isRecent ? '?' : '情報なし';
+      return isRecent ? '?' : t('情報なし', '정보 없음');
     }
     switch (intensityValue) {
       case 10: return '1';
@@ -119,10 +121,10 @@ const Sidebar: React.FC<SidebarProps> = ({
       case '2': return { display: '2', classValue: 20 };
       case '3': return { display: '3', classValue: 30 };
       case '4': return { display: '4', classValue: 40 };
-      case '5弱': case '5-': return { display: '5弱', classValue: 45 };
-      case '5強': case '5+': return { display: '5強', classValue: 50 };
-      case '6弱': case '6-': return { display: '6弱', classValue: 55 };
-      case '6強': case '6+': return { display: '6強', classValue: 60 };
+      case '5弱': case '5-': return { display: t('5弱', '5약'), classValue: 45 };
+      case '5強': case '5+': return { display: t('5強', '5강'), classValue: 50 };
+      case '6弱': case '6-': return { display: t('6弱', '6약'), classValue: 55 };
+      case '6強': case '6+': return { display: t('6強', '6강'), classValue: 60 };
       case '7': return { display: '7', classValue: 70 };
       default: return { display: maxIntensity, classValue: 20 }; // default to 2
     }
@@ -178,15 +180,22 @@ const Sidebar: React.FC<SidebarProps> = ({
     <aside className={styles.sidebar}>
       <div className={`${styles.header} ${isSettingsOpen ? styles.headerRounded : ''}`}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <button onClick={toggleTheme} className={styles.themeToggleButton}>
-            {theme === 'light' ? <Moon size={20} color="black" /> : <Sun size={20} color="white" />}
+          <button
+            type="button"
+            onClick={() => setIsSettingsOpen(prev => !prev)}
+            className={styles.settingsButton}
+            aria-label={t('設定', '설정')}
+            aria-expanded={isSettingsOpen}
+            title={t('設定', '설정')}
+          >
+            <Settings size={20} />
           </button>
           <span /* style={{ color: isPewsAvailable ? undefined : 'red' }} */>UTC+9</span>
         </div>
         <div className={styles.headerRight}>
           {time && (
             <span /* style={{ color: isPewsAvailable ? undefined : 'red' }} */>
-              {time.getFullYear()}/{String(time.getMonth() + 1).padStart(2, '0')}/{String(time.getDate()).padStart(2, '0')} {time.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
+              {time.getFullYear()}/{String(time.getMonth() + 1).padStart(2, '0')}/{String(time.getDate()).padStart(2, '0')} {time.toLocaleTimeString(language === 'ko' ? 'ko-KR' : 'ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })}
             </span>
           )}
         </div>
@@ -195,19 +204,19 @@ const Sidebar: React.FC<SidebarProps> = ({
       {!isSettingsOpen && (eewData ? (
         <div className={styles.infoBlock}> {/* Reusing infoBlock style for EEW */} 
           <h3 className={styles.eewTitle}>
-            <AlertTriangle size={20} color="red" /> 緊急地震速報
+            <AlertTriangle size={20} color="red" /> {t('緊急地震速報', '긴급 지진 속보')}
           </h3>
           <div className={styles.eewDetails}>
-            <p><strong>発生時刻:</strong> {new Date(eewData.time).toLocaleString()}</p>
-            <p><strong>震源地:</strong> {eewData.region_name}</p>
-            <p><strong>マグニチュード:</strong> {eewData.magnitude}</p>
-            <p><strong>予想最大震度:</strong> <span className={getIntensityClassName(parseInt(eewData.forecast_max_intensity) * 10)}>{convertIntensityToString(parseInt(eewData.forecast_max_intensity) * 10)}</span></p>
-            {eewData.is_training && <p className={styles.trainingMessage}>※これは訓練です</p>}
+            <p><strong>{t('発生時刻:', '발생 시각:')}</strong> {new Date(eewData.time).toLocaleString(language === 'ko' ? 'ko-KR' : 'ja-JP')}</p>
+            <p><strong>{t('震源地:', '진앙:')}</strong> {eewData.region_name}</p>
+            <p><strong>{t('マグニチュード:', '규모:')}</strong> {eewData.magnitude}</p>
+            <p><strong>{t('予想最大震度:', '예상 최대 진도:')}</strong> <span className={getIntensityClassName(parseInt(eewData.forecast_max_intensity) * 10)}>{convertIntensityToString(parseInt(eewData.forecast_max_intensity) * 10)}</span></p>
+            {eewData.is_training && <p className={styles.trainingMessage}>{t('※これは訓練です', '※훈련 정보입니다')}</p>}
           </div>
           
           {eewData.regions && eewData.regions.length > 0 && (
             <div className={styles.eewRegionsSection}>
-              <h4>主要観測点</h4>
+              <h4>{t('主要観測点', '주요 관측 지점')}</h4>
               <ul className={styles.eewRegionsList}>
                 {eewData.regions.map((region, index) => (
                   <li key={index} className={styles.eewRegionItem}>
@@ -218,16 +227,16 @@ const Sidebar: React.FC<SidebarProps> = ({
               </ul>
             </div>
           )}
-          <button onClick={onEewClose} className={styles.eewCloseButton}>閉じる</button>
+          <button onClick={onEewClose} className={styles.eewCloseButton}>{t('閉じる', '닫기')}</button>
         </div>
       ) : wolfxJma ? (
         <div className={`${styles.infoBlock} ${wolfxJma.isCancel ? styles.eewCancelled : ''} ${wolfxJma.isWarn ? styles.eewWarningPulse : ''}`}>
           <h3 className={`${styles.eewTitle} ${styles.titleRow}`}>
-            <AlertTriangle size={20} color="red" /> 緊急地震速報
-            {wolfxJma.WarnArea && wolfxJma.WarnArea[0]?.Type === 'Warning' && <span className={styles.typeChip}>警報</span>}
-            {wolfxJma.isWarn && <span className={styles.alarmChip}>アラーム</span>}
-            {wolfxJma.isFinal && <span className={styles.eewTitleBadge}>最終報</span>}
-            {wolfxJma.isTraining && <span className={styles.trainingBadge}>訓練</span>}
+            <AlertTriangle size={20} color="red" /> {t('緊急地震速報', '긴급 지진 속보')}
+            {wolfxJma.WarnArea && wolfxJma.WarnArea[0]?.Type === 'Warning' && <span className={styles.typeChip}>{t('警報', '경보')}</span>}
+            {wolfxJma.isWarn && <span className={styles.alarmChip}>{t('アラーム', '알림')}</span>}
+            {wolfxJma.isFinal && <span className={styles.eewTitleBadge}>{t('最終報', '최종보')}</span>}
+            {wolfxJma.isTraining && <span className={styles.trainingBadge}>{t('訓練', '훈련')}</span>}
           </h3>
           <div className={styles.timestamp}>
             <Clock size={16} />
@@ -240,17 +249,17 @@ const Sidebar: React.FC<SidebarProps> = ({
               const intensityInfo = convertWolfxIntensityToDisplay(wolfxJma.MaxIntensity);
               return (
                 <div className={`${styles.intensity} ${getIntensityClassName(intensityInfo.classValue)}`}>
-                  <div className={styles.intensityTitle}>最大震度</div>
+                  <div className={styles.intensityTitle}>{t('最大震度', '최대 진도')}</div>
                   <div className={styles.intensityValue}>{intensityInfo.display}</div>
                 </div>
               );
             })()}
             <div className={`${styles.magnitude} ${getMagnitudeClassName(wolfxJma.Magunitude)}`}>
-              <div className={styles.magnitudeTitle}>規模</div>
+              <div className={styles.magnitudeTitle}>{t('規模', '규모')}</div>
               <div>M {wolfxJma.Magunitude}</div>
             </div>
             <div className={`${styles.depth} ${getDepthClassName(wolfxJma.Depth)}`}>
-              <div className={styles.depthTitle}>深さ</div>
+              <div className={styles.depthTitle}>{t('深さ', '깊이')}</div>
               <div className={styles.depthValue}>{wolfxJma.Depth}km</div>
             </div>
           </div>
@@ -262,75 +271,75 @@ const Sidebar: React.FC<SidebarProps> = ({
             return (
               <div className={styles.eewDetails}>
                 <p>
-                  <Target size={16} /> <strong>東京都 到達:</strong> {tokyoWarn.Arrive ? '到達' : '未到達'}{tokyoWarn.Time ? `（${tokyoWarn.Time}）` : ''}
+                  <Target size={16} /> <strong>{t('東京都 到達:', '도쿄 도달:')}</strong> {tokyoWarn.Arrive ? t('到達', '도달') : t('未到達', '미도달')}{tokyoWarn.Time ? `（${tokyoWarn.Time}）` : ''}
                 </p>
               </div>
             );
           })()}
 
           {wolfxJma.isTraining && (
-            <div className={styles.trainingMessage}>※これは訓練/テストです。</div>
+            <div className={styles.trainingMessage}>{t('※これは訓練/テストです。', '※훈련/테스트 정보입니다.')}</div>
           )}
           {wolfxJma.isCancel && (
-            <div className={styles.cancelledText}>取消報です。</div>
+            <div className={styles.cancelledText}>{t('取消報です。', '취소 정보입니다.')}</div>
           )}
           
           <div className={`${styles.tsunamiRibbon} ${wolfxJma.isWarn ? styles.tsunamiRibbonWarning : ''}`}>
-            津波の心配なし
+            {t('津波の心配なし', '쓰나미 우려 없음')}
           </div>
         </div>
       ) : wolfxSc ? (
         <div className={styles.infoBlock}>
-          <h3 className={styles.eewTitle}><AlertTriangle size={20} color="orange" /> 四川 预警</h3>
+          <h3 className={styles.eewTitle}><AlertTriangle size={20} color="orange" /> {t('四川 预警', '쓰촨 지진 조기경보')}</h3>
           <div className={styles.eewDetails}>
-            <p><strong>发报:</strong> {wolfxSc.ReportTime}</p>
-            <p><strong>震中:</strong> {wolfxSc.HypoCenter}</p>
-            <p><strong>规模:</strong> {wolfxSc.Magunitude}</p>
-            <p><strong>最大烈度:</strong> {wolfxSc.MaxIntensity}</p>
+            <p><strong>{t('发报:', '발표 시각:')}</strong> {wolfxSc.ReportTime}</p>
+            <p><strong>{t('震中:', '진앙:')}</strong> {wolfxSc.HypoCenter}</p>
+            <p><strong>{t('规模:', '규모:')}</strong> {wolfxSc.Magunitude}</p>
+            <p><strong>{t('最大烈度:', '최대 진도:')}</strong> {wolfxSc.MaxIntensity}</p>
           </div>
         </div>
       ) : wolfxFj ? (
         <div className={styles.infoBlock}>
-          <h3 className={styles.eewTitle}><AlertTriangle size={20} color="orange" /> 福建 预警</h3>
+          <h3 className={styles.eewTitle}><AlertTriangle size={20} color="orange" /> {t('福建 预警', '푸젠 지진 조기경보')}</h3>
           <div className={styles.eewDetails}>
-            <p><strong>发报:</strong> {wolfxFj.ReportTime}</p>
-            <p><strong>震中:</strong> {wolfxFj.HypoCenter}</p>
-            <p><strong>规模:</strong> {wolfxFj.Magunitude}</p>
-            <p><strong>终报:</strong> {wolfxFj.isFinal ? '是' : '否'}</p>
+            <p><strong>{t('发报:', '발표 시각:')}</strong> {wolfxFj.ReportTime}</p>
+            <p><strong>{t('震中:', '진앙:')}</strong> {wolfxFj.HypoCenter}</p>
+            <p><strong>{t('规模:', '규모:')}</strong> {wolfxFj.Magunitude}</p>
+            <p><strong>{t('终报:', '최종 보:')}</strong> {wolfxFj.isFinal ? t('是', '예') : t('否', '아니요')}</p>
           </div>
         </div>
       ) : wolfxCenc ? (
         <div className={styles.infoBlock}>
-          <h3 className={styles.eewTitle}><AlertTriangle size={20} color="orange" /> CENC 预警</h3>
+          <h3 className={styles.eewTitle}><AlertTriangle size={20} color="orange" /> {t('CENC 预警', 'CENC 지진 조기경보')}</h3>
           <div className={styles.eewDetails}>
-            <p><strong>发报:</strong> {wolfxCenc.ReportTime}</p>
-            <p><strong>震中:</strong> {wolfxCenc.HypoCenter}</p>
-            <p><strong>规模:</strong> {wolfxCenc.Magunitude}</p>
-            <p><strong>最大烈度:</strong> {wolfxCenc.MaxIntensity}</p>
+            <p><strong>{t('发报:', '발표 시각:')}</strong> {wolfxCenc.ReportTime}</p>
+            <p><strong>{t('震中:', '진앙:')}</strong> {wolfxCenc.HypoCenter}</p>
+            <p><strong>{t('规模:', '규모:')}</strong> {wolfxCenc.Magunitude}</p>
+            <p><strong>{t('最大烈度:', '최대 진도:')}</strong> {wolfxCenc.MaxIntensity}</p>
           </div>
         </div>
       ) : isNormal ? (
         <div className={styles.normalState}>
-          <div>現在特にお知らせはありません</div>
+          <div>{t('現在特にお知らせはありません', '현재 특별한 알림이 없습니다')}</div>
         </div>
       ) : (
         <div className={styles.infoBlock}>
           <h3>
             <Activity size={20} /> {/* Earthquake Icon */}
-            地震情報
+            {t('地震情報', '지진 정보')}
           </h3>
           <div className={styles.timestamp}>
             <Clock size={16} /> {/* Time Icon */}
             {isTemporaryDisplay && (
               <span className={styles.temporaryMessage}>
-                (임시 표시: {remainingTime}초 후 복구)
+                ({t('一時表示: ', '임시 표시: ')}{remainingTime}{t('秒後に戻ります', '초 후 복구')})
               </span>
             )}
             {(function(){
               // Prefer timestamp of current displayed event when available
-              const t = recentEarthquakes && recentEarthquakes.length > 0 ? recentEarthquakes.find(eq => eq.location === location)?.time : undefined;
-              const base = t || (recentEarthquakes[0]?.time);
-              return base ? `${new Date(base).toLocaleDateString('ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit' })} ${new Date(base).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : 'N/A';
+              const eventTime = recentEarthquakes && recentEarthquakes.length > 0 ? recentEarthquakes.find(eq => eq.location === location)?.time : undefined;
+              const base = eventTime || (recentEarthquakes[0]?.time);
+              return base ? `${new Date(base).toLocaleDateString(language === 'ko' ? 'ko-KR' : 'ja-JP', { year: 'numeric', month: '2-digit', day: '2-digit' })} ${new Date(base).toLocaleTimeString(language === 'ko' ? 'ko-KR' : 'ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })}` : t('N/A', '정보 없음');
             })()}
           </div>
           <div className={styles.location}>{location}</div>
@@ -344,21 +353,21 @@ const Sidebar: React.FC<SidebarProps> = ({
                 ? `${styles.intensity} ${romanCls}`
                 : `${styles.intensity} ${intensity < 0 ? styles.noInfoBox : getIntensityClassName(intensity)}`;
               const valueClass = hasRoman ? styles.intensityValue : `${styles.intensityValue} ${intensity < 0 ? styles.noInfoText : ''}`;
-              const value = hasRoman ? roman : (intensity < 0 ? '情報なし' : convertIntensityToString(intensity));
+              const value = hasRoman ? roman : (intensity < 0 ? t('情報なし', '정보 없음') : convertIntensityToString(intensity));
               return (
                 <div className={boxClass}>
-                  <div className={styles.intensityTitle}>最大震度</div>
+                  <div className={styles.intensityTitle}>{t('最大震度', '최대 진도')}</div>
                   <div className={valueClass}>{value}</div>
                 </div>
               );
             })()}
             <div className={`${styles.magnitude} ${magnitude < 0 ? styles.noInfoBox : getMagnitudeClassName(magnitude)}`}>
-              <div className={styles.magnitudeTitle}>規模</div>
-              <div className={magnitude < 0 ? styles.noInfoText : ''}>{magnitude < 0 ? '情報なし' : `M ${magnitude.toFixed(1)}`}</div>
+              <div className={styles.magnitudeTitle}>{t('規模', '규모')}</div>
+              <div className={magnitude < 0 ? styles.noInfoText : ''}>{magnitude < 0 ? t('情報なし', '정보 없음') : `M ${magnitude.toFixed(1)}`}</div>
             </div>
             <div className={`${styles.depth} ${depth < 0 ? styles.noInfoBox : getDepthClassName(depth)}`}>
-              <div className={styles.depthTitle}>深さ</div>
-              <div className={`${styles.depthValue} ${depth < 0 ? styles.noInfoText : ''}`}>{depth < 0 ? '情報なし' : `${depth}km`}</div>
+              <div className={styles.depthTitle}>{t('深さ', '깊이')}</div>
+              <div className={`${styles.depthValue} ${depth < 0 ? styles.noInfoText : ''}`}>{depth < 0 ? t('情報なし', '정보 없음') : `${depth}km`}</div>
             </div>
           </div>
 
@@ -374,7 +383,7 @@ const Sidebar: React.FC<SidebarProps> = ({
           })()}
           {freeFormComment && (
             <div className={styles.freeFormComment}>
-              <strong>特異事項および伝達事項</strong>
+              <strong>{t('特記事項および伝達事項', '특이 사항 및 전달 사항')}</strong>
               <p>{freeFormComment}</p>
             </div>
           )}
@@ -383,10 +392,10 @@ const Sidebar: React.FC<SidebarProps> = ({
 
       {eewData && (
         <div className={styles.simplifiedEarthquakeInfo}> {/* New style for simplified info */} 
-          <h4>現在の地震情報 (簡略)</h4>
-          <p>震源: {location}</p>
-          <p>規模: M{magnitude.toFixed(1)}</p>
-          <p>最大震度: <span className={getIntensityClassName(intensity)}>{convertIntensityToString(intensity)}</span></p>
+          <h4>{t('現在の地震情報 (簡略)', '현재 지진 정보 (간략)')}</h4>
+          <p>{t('震源:', '진앙:')} {location}</p>
+          <p>{t('規模:', '규모:')} M{magnitude.toFixed(1)}</p>
+          <p>{t('最大震度:', '최대 진도:')} <span className={getIntensityClassName(intensity)}>{convertIntensityToString(intensity)}</span></p>
         </div>
       )}
 
@@ -394,7 +403,7 @@ const Sidebar: React.FC<SidebarProps> = ({
       <div className={styles.recentEarthquakesSection}>
         <h3 className={styles.recentEarthquakesTitle}>
           <Activity size={20} /> {/* Recent Earthquakes Icon */}
-          最近の地震
+          {t('最近の地震', '최근 지진')}
         </h3>
         <div className={styles.earthquakeList}>
           {recentEarthquakes.map((eq, index) => (
@@ -402,7 +411,7 @@ const Sidebar: React.FC<SidebarProps> = ({
               <div className={styles.itemLeft}>
                 <div className={styles.itemLocation}>{eq.location}</div>
                 <div className={styles.itemDetails}>
-                  {new Date(eq.time).toLocaleDateString('ja-JP', { month: 'numeric', day: 'numeric' })} {new Date(eq.time).toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}・M{eq.magnitude.toFixed(1)}・{eq.depth}km
+                  {new Date(eq.time).toLocaleDateString(language === 'ko' ? 'ko-KR' : 'ja-JP', { month: 'numeric', day: 'numeric' })} {new Date(eq.time).toLocaleTimeString(language === 'ko' ? 'ko-KR' : 'ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' })}・M{eq.magnitude.toFixed(1)}・{eq.depth}km
                 </div>
               </div>
               {(() => {
@@ -424,17 +433,47 @@ const Sidebar: React.FC<SidebarProps> = ({
       )}
 
       {isSettingsOpen && (
-        <div />
+        <section className={styles.settingsPanel} aria-label={t('設定', '설정')}>
+          <h3 className={styles.settingsTitle}>{t('設定', '설정')}</h3>
+          <div className={styles.settingRow}>
+            <div>
+              <div className={styles.settingName}>{t('ダークモード', '다크 모드')}</div>
+              <div className={styles.settingDescription}>{t('画面テーマを切り替えます。', '화면 테마를 전환합니다.')}</div>
+            </div>
+            <button
+              type="button"
+              className={styles.themeToggleButton}
+              onClick={toggleTheme}
+              aria-label={theme === 'light' ? t('ダークモードをオン', '다크 모드 켜기') : t('ダークモードをオフ', '다크 모드 끄기')}
+              aria-pressed={theme === 'dark'}
+            >
+              {theme === 'light' ? <Moon size={18} /> : <Sun size={18} />}
+              {theme === 'light' ? t('オン', '켜기') : t('オフ', '끄기')}
+            </button>
+          </div>
+          <div className={styles.settingRow}>
+            <div>
+              <div className={styles.settingName}>{t('言語', '언어')}</div>
+              <div className={styles.settingDescription}>{t('表示言語を選択します。', '표시 언어를 선택합니다.')}</div>
+            </div>
+            <div className={styles.languageOptions}>
+              <button
+                type="button"
+                className={`${styles.themeToggleButton} ${language === 'ja' ? styles.languageOptionActive : ''}`}
+                onClick={() => setLanguage('ja')}
+                aria-pressed={language === 'ja'}
+              >日本語</button>
+              <button
+                type="button"
+                className={`${styles.themeToggleButton} ${language === 'ko' ? styles.languageOptionActive : ''}`}
+                onClick={() => setLanguage('ko')}
+                aria-pressed={language === 'ko'}
+              >한국어</button>
+            </div>
+          </div>
+          <WolfxStatusWidget />
+        </section>
       )}
-      {/* Floating settings fab at bottom-right */}
-      <button
-        className={styles.settingsFab}
-        aria-label="Settings"
-        onClick={() => setIsSettingsOpen(prev => !prev)}
-        title="설정"
-      >
-        <Settings size={16} />
-      </button>
     </aside>
   );
 };

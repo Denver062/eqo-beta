@@ -1,13 +1,19 @@
-import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useRef, useCallback, useMemo, useContext } from 'react';
 import Head from 'next/head';
 import dynamic from 'next/dynamic';
 import { EarthquakeData } from '../types/p2pquake';
 import { useLoading } from '../contexts/LoadingContext';
 import { supabase } from '../lib/supabase';
+import { ThemeContext } from '../contexts/ThemeContext';
+
+const MapLoading = () => {
+  const { language } = useContext(ThemeContext);
+  return <p>{language === 'ko' ? '지도를 불러오는 중...' : '地図を読み込み中...'}</p>;
+};
 
 const LeafletMap = dynamic(() => import('../components/Map'), {
   ssr: false,
-  loading: () => <p>Loading map...</p>
+  loading: MapLoading,
 });
 import styles from '../styles/Home.module.css';
 import { playAlertTone } from '../lib/alertTone';
@@ -127,6 +133,7 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
   const [remainingTime, setRemainingTime] = useState(0);
   const [displaySessionId, setDisplaySessionId] = useState(0);
   const [fitKey, setFitKey] = useState(0); // triggers one-time map fit per change
+  const [regionalIntensityGeoJson, setRegionalIntensityGeoJson] = useState<any>(null);
   const [mapInstanceKey, setMapInstanceKey] = useState(0); // force remount when needed
   const [mapInteractive, setMapInteractive] = useState(true); // toggle interactivity
   const [userNavigating, setUserNavigating] = useState(false); // 사용자가 직접 조작 중인지
@@ -136,6 +143,132 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
   const majorToneLoopRef = useRef<NodeJS.Timeout | null>(null);
   const stationIndexRef = useRef<StationNameIndex>(new Map());
   const [isPewsAvailable, setIsPewsAvailable] = useState<boolean>(true);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        const response = await fetch('/api/jma-earthquake-areas');
+        if (!response.ok) return;
+        const payload = await response.json();
+        if (!cancelled && payload?.success && payload.data?.type === 'FeatureCollection') {
+          setRegionalIntensityGeoJson((current: any) => {
+            if (current?.type === 'FeatureCollection' && Array.isArray(current.features) && current.features.length > 0) {
+              return current;
+            }
+            return payload.data;
+          });
+        }
+      } catch {
+        if (!cancelled) setRegionalIntensityGeoJson(null);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      try {
+        setRegionalIntensityGeoJson((base: any) => {
+          if (!base || base.type !== 'FeatureCollection' || !Array.isArray(base.features)) return base;
+          return {
+            ...base,
+            features: base.features.map((feature: any) => {
+              const properties = { ...(feature?.properties ?? {}) } as Record<string, unknown>;
+              delete properties.intensity;
+              delete properties.intensity_color;
+              properties.code = String(properties.code ?? '').trim();
+              return { ...feature, properties };
+            }),
+          };
+        });
+
+        const listResponse = await fetch('https://www.jma.go.jp/bosai/quake/data/list.json', { cache: 'no-store' });
+        if (!listResponse.ok) return;
+        const list = await listResponse.json();
+        if (!Array.isArray(list) || list.length === 0) return;
+
+        const normalizeJmaTime = (value: string | undefined): number => {
+          if (!value) return 0;
+          if (/^\d{4}-/.test(value)) return Date.parse(value);
+          const normalized = value.replace(/(\d{4})\/(\d{2})\/(\d{2}) (\d{2}):(\d{2}):(\d{2})(?:\.\d+)?/, '$1-$2-$3T$4:$5:$6+09:00');
+          return Date.parse(normalized);
+        };
+
+        const selectedTime = displayedEarthquakeData?.time;
+        const currentTime = normalizeJmaTime(selectedTime || latestEarthquakeData?.time);
+        let matching: any = undefined;
+
+        if (currentTime > 0) {
+          matching = list
+            .filter((item: any) => item?.eid && item?.ser === '1' && item?.json)
+            .map((item: any) => ({ item, distance: Math.abs(normalizeJmaTime(item.at) - currentTime) }))
+            .sort((a: any, b: any) => a.distance - b.distance)[0]?.item;
+        }
+
+        if (!matching) matching = list.find((item: any) => item?.eid && item?.ser === '1' && item?.json);
+        const jsonName = matching?.json as string | undefined;
+        if (!jsonName) return;
+
+        const detailResponse = await fetch(`/api/jma-earthquake-detail?json=${encodeURIComponent(jsonName)}`);
+        if (!detailResponse.ok) return;
+        const detailPayload = await detailResponse.json();
+        if (cancelled || !detailPayload?.success || !detailPayload.data) return;
+
+        const detail = detailPayload.data;
+        const prefs = detail?.Body?.Intensity?.Observation?.Pref;
+
+        setRegionalIntensityGeoJson((base: any) => {
+          if (!base || base.type !== 'FeatureCollection' || !Array.isArray(base.features)) return base;
+
+          const intensityByCode = new Map<string, string>();
+          if (Array.isArray(prefs)) {
+            for (const pref of prefs) {
+              if (!Array.isArray(pref?.Area)) continue;
+              for (const area of pref.Area) {
+                const code = String(area?.Code ?? '').trim();
+                const maxInt = String(area?.MaxInt ?? '').trim();
+                if (code && maxInt) intensityByCode.set(code, maxInt);
+              }
+            }
+          }
+
+          const maxIntColorMap: Record<string, string> = {
+            '1': '#0041ff', '2': '#00a0ff', '3': '#00c800', '4': '#ffe600',
+            '5-': '#ff9600', '5+': '#ff0000', '6-': '#a00000', '6+': '#800000', '7': '#400000',
+          };
+
+          return {
+            ...base,
+            features: base.features.map((feature: any) => {
+              const code = String(feature?.properties?.code ?? '').trim();
+              const intensity = intensityByCode.get(code);
+              if (!intensity) {
+                const properties = { ...(feature?.properties ?? {}) } as Record<string, unknown>;
+                delete properties.intensity;
+                delete properties.intensity_color;
+                properties.code = code;
+                return { ...feature, properties };
+              }
+              return {
+                ...feature,
+                properties: {
+                  ...(feature?.properties ?? {}),
+                  code,
+                  intensity,
+                  intensity_color: maxIntColorMap[intensity] ?? '#ffffff',
+                },
+              };
+            }),
+          };
+        });
+      } catch {
+        // Keep unmatched regions transparent.
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [displayedEarthquakeData?.time, latestEarthquakeData?.id]);
 
   // Load JMA stations.json name index for fast local name substitution (no external geocoding)
   useEffect(() => {
@@ -858,6 +991,7 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
                   interactive={mapInteractive}
                   onUserInteracted={() => setUserNavigating(true)}
                   disableAutoFit={userNavigating}
+                  regionalIntensityGeoJson={regionalIntensityGeoJson}
                 />
       </main>
     </div>
