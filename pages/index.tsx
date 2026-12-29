@@ -317,20 +317,6 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
     }
   };
 
-  const convertIntensityToSpeechString = (intensityValue: number): string => {
-    switch (intensityValue) {
-      case 10: return '1';
-      case 20: return '2';
-      case 30: return '3';
-      case 40: return '4';
-      case 45: return '5弱';
-      case 50: return '5強';
-      case 55: return '6弱';
-      case 60: return '6強';
-      case 70: return '7';
-      default: return '情報なし';
-    }
-  };
 
   
 
@@ -573,57 +559,18 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
       update();
     }
 
-    // TTS Announcement
+    // Speech TTS is temporarily disabled; keep the short notification sound.
     const storedLastAnnouncedEarthquakeTime = localStorage.getItem('lastAnnouncedEarthquakeTime');
     if (latestEarthquakeData && latestEarthquakeData.time !== storedLastAnnouncedEarthquakeTime) {
       if ((latestEarthquakeData as any).syntheticFromTsunami) {
-        // For tsunami-triggered synthetic 551, skip 551 TTS; 552 TTS will handle it
         localStorage.setItem('lastAnnouncedEarthquakeTime', latestEarthquakeData.time);
         return;
       }
-      console.log("Announcing new earthquake via TTS:", latestEarthquakeData.time);
-      const earthquake = latestEarthquakeData.earthquake || {};
-      const hypocenter = earthquake.hypocenter || {};
 
-      const intensity = earthquake.maxScale || 0;
-      const magnitude = hypocenter.magnitude || 0;
-      const location = hypocenter.name || '不明';
-      const domesticTsunami = earthquake.domesticTsunami || 'None';
-
-      const freeFormComment = latestEarthquakeData.comments?.freeFormComment || '';
-
-      let tsunamiMessage = '';
-      if (domesticTsunami === 'Warning') {
-        tsunamiMessage = '津波警報が発表されています。';
-      } else if (domesticTsunami === 'Watch') {
-        tsunamiMessage = '津波注意報が発表されています。';
-      } else if (domesticTsunami === 'MajorWarning') {
-        tsunamiMessage = '大津波警報が発表されています。';
-      } else if (domesticTsunami === 'None') {
-        tsunamiMessage = '津波の心配はありません。';
-      }
-
-      const commentText = freeFormComment ? `特異事項および伝達事項が届きました。内容は次のとおりです。 ${freeFormComment}` : '';
-      const speechText = `地震情報。最大震度${convertIntensityToSpeechString(intensity)}の地震が発生しました。規模はマグニチュード${magnitude.toFixed(1)}、震源地は${location}です。${tsunamiMessage} ${commentText}`;
-
-      if ('speechSynthesis' in window) {
-        const audio = new Audio('/notification.mp3');
-        audio.volume = 0.2;
-        audio.play().catch(e => console.error("Error playing sound:", e));
-
-        setTimeout(() => {
-          audio.pause();
-          audio.currentTime = 0;
-          const utterance = new SpeechSynthesisUtterance(speechText);
-          utterance.lang = 'ja-JP'; // Set language to Japanese
-          window.speechSynthesis.speak(utterance);
-        }, 1500);
-      } else {
-        console.warn("Browser does not support Web Speech API for TTS.");
-      }
+      const audio = new Audio('/notification.mp3');
+      audio.volume = 0.2;
+      audio.play().catch(e => console.error("Error playing sound:", e));
       localStorage.setItem('lastAnnouncedEarthquakeTime', latestEarthquakeData.time);
-
-      
     }
   }, [latestEarthquakeData, tsunamiData, isTemporaryDisplay, userNavigating]);
 
@@ -647,75 +594,30 @@ const Home = ({ initialEarthquakes }: { initialEarthquakes: Earthquake[] }) => {
       const areas = Array.isArray((tsunamiData as any).areas) ? (tsunamiData as any).areas : [];
       const hasWarning = areas.some((a: any) => a && a.grade === 'Warning');
       const hasWatch = areas.some((a: any) => a && a.grade === 'Watch');
-      const gradeKo = hasWarning ? '津波警報' : hasWatch ? '津波注意報' : '津波情報';
-      const items = areas
-        .filter((a: any) => a && a.name)
-        .slice(0, 6)
-        .map((a: any) => {
-          const v = a?.maxHeight?.value;
-          if (typeof v === 'number' && isFinite(v)) return `${a.name}に${v}メートル`;
-          return `${a.name}`;
-        });
-      const list = items.join('、');
-      const suffix = areas.length > 6 ? `、ほか${areas.length - 6}地域` : '';
-      const commentExtra = (
-        latestEarthquakeData &&
-        (latestEarthquakeData as any).syntheticFromTsunami &&
-        latestEarthquakeData.comments?.freeFormComment
-      ) ? ` 特異事項および伝達事項が届きました。内容は次のとおりです。${latestEarthquakeData.comments?.freeFormComment}` : '';
-      const intro = '海岸や河口付近にいる方は、直ちに高台や海から離れた安全な場所へ避難してください。テレビやラジオの情報を確認しながら避難を続けてください。津波は繰り返し押し寄せるおそれがあります。絶対に海や川に近づかないでください。周囲の方にも避難を呼びかけてください。';
-      const speechText = `${gradeKo}。${gradeKo}が発表されました。${intro}現在、${gradeKo}が発表されている区域は次のとおりです。${list}${suffix}。${commentExtra}`;
+      const isWatchOnly = hasWatch && !hasWarning;
+      const isWarning = hasWarning;
+      const isMajor = areas.some((a: any) => a && a.grade === 'MajorWarning');
+      const src = isMajor ? '/warning4.mp3' : (isWarning ? '/warning3.mp3' : (isWatchOnly ? '/warning2.mp3' : '/notification.mp3'));
+      const cutMs = isMajor ? 3000 : (isWarning ? 2000 : 1100);
+      const semis = Number(localStorage.getItem('TTS_TONE_SEMITONES_552') || (isMajor ? '6' : (isWarning ? '5' : '4')));
+      const vol = Number(localStorage.getItem('TTS_TONE_VOL_552') || (isMajor ? '1.0' : (isWarning ? '1.0' : (isWatchOnly ? '1.0' : '0.35'))));
+      const gain = Number(localStorage.getItem('TTS_TONE_GAIN_552') || (isMajor ? '2.0' : (isWarning ? '1.6' : (isWatchOnly ? '1.4' : '1.0'))));
 
-      if ('speechSynthesis' in window) {
-        const isWatchOnly = hasWatch && !hasWarning; // 津波注意報のみ
-        const isWarning = hasWarning; // 津波警報
-        const isMajor = areas.some((a: any) => a && a.grade === 'MajorWarning'); // 大津波警報
-        const src = isMajor ? '/warning4.mp3' : (isWarning ? '/warning3.mp3' : (isWatchOnly ? '/warning2.mp3' : '/notification.mp3'));
-        const cutMs = isMajor ? 3000 : (isWarning ? 2000 : 1100); // 大津波=3.0s, 警報=2.0s, 注意報=1.1s
+      // Speech TTS is temporarily disabled; tsunami alert tones remain active.
+      playAlertTone({ src, cutMs, semitones: semis, volume: vol, gain }).catch(() => {});
 
-        const speak = () => {
-          try { window.speechSynthesis.cancel(); } catch {}
-          const utterance = new SpeechSynthesisUtterance(speechText);
-          utterance.lang = 'ja-JP';
-          try { utterance.rate = Number(localStorage.getItem('TTS_RATE_552') || '1.2'); } catch { utterance.rate = 1.5; }
-          utterance.pitch = 1;
-          try { utterance.volume = Math.min(1, Number(localStorage.getItem('TTS_VOL_552') || (isMajor ? '1.0' : '1.0'))); } catch { utterance.volume = 1; }
-          window.speechSynthesis.speak(utterance);
-          // For MajorWarning, repeat once to increase perceived loudness
-          if (isMajor) {
-            setTimeout(() => {
-              const u2 = new SpeechSynthesisUtterance(speechText);
-              u2.lang = 'ja-JP';
-              u2.rate = utterance.rate;
-              u2.pitch = utterance.pitch;
-              u2.volume = utterance.volume;
-              window.speechSynthesis.speak(u2);
-            }, 250);
-          }
-        };
-
-        // Pitch shift without speed-up using Tone.js (fallbacks if unavailable)
-        const semis = Number(localStorage.getItem('TTS_TONE_SEMITONES_552') || (isMajor ? '6' : (isWarning ? '5' : '4')));
-        const vol = Number(localStorage.getItem('TTS_TONE_VOL_552') || (isMajor ? '1.0' : (isWarning ? '1.0' : (isWatchOnly ? '1.0' : '0.35'))));
-        const gain = Number(localStorage.getItem('TTS_TONE_GAIN_552') || (isMajor ? '2.0' : (isWarning ? '1.6' : (isWatchOnly ? '1.4' : '1.0'))));
-        playAlertTone({ src, cutMs, semitones: semis, volume: vol, gain }).finally(() => speak());
-
-        // For 大津波警報: keep repeating tone until cleared
-        if (isMajor) {
-          if (majorToneLoopRef.current) {
-            clearInterval(majorToneLoopRef.current as unknown as number);
-            majorToneLoopRef.current = null;
-          }
-          const loopIntervalMs = Math.max(3500, cutMs + 500);
-          majorToneLoopRef.current = setInterval(() => {
-            playAlertTone({ src, cutMs, semitones: semis, volume: vol, gain }).catch(() => {});
-          }, loopIntervalMs) as unknown as NodeJS.Timeout;
-        } else {
-          if (majorToneLoopRef.current) {
-            clearInterval(majorToneLoopRef.current as unknown as number);
-            majorToneLoopRef.current = null;
-          }
+      if (isMajor) {
+        if (majorToneLoopRef.current) {
+          clearInterval(majorToneLoopRef.current as unknown as number);
+          majorToneLoopRef.current = null;
         }
+        const loopIntervalMs = Math.max(3500, cutMs + 500);
+        majorToneLoopRef.current = setInterval(() => {
+          playAlertTone({ src, cutMs, semitones: semis, volume: vol, gain }).catch(() => {});
+        }, loopIntervalMs) as unknown as NodeJS.Timeout;
+      } else if (majorToneLoopRef.current) {
+        clearInterval(majorToneLoopRef.current as unknown as number);
+        majorToneLoopRef.current = null;
       }
       localStorage.setItem('lastAnnouncedTsunamiTime', timeStr);
       localStorage.setItem('lastAnnouncedTsunamiMs', String(Date.now()));

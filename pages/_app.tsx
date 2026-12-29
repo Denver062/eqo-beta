@@ -29,7 +29,7 @@ function MyApp({ Component, pageProps }: AppProps) {
       <LoadingProvider>
         <WebSocketProvider>
           <Component {...pageProps} />
-          <AudioTtsUnlocker />
+          <AudioUnlocker />
         </WebSocketProvider>
         <LoadingIndicator />
       </LoadingProvider>
@@ -39,7 +39,7 @@ function MyApp({ Component, pageProps }: AppProps) {
 
 export default MyApp;
 
-const AudioTtsUnlocker = () => {
+const AudioUnlocker = () => {
   useEffect(() => {
     let unlocked = false;
     const unlock = () => {
@@ -53,15 +53,6 @@ const AudioTtsUnlocker = () => {
             try { audio.pause(); audio.currentTime = 0; } catch {}
           }, 60);
         }).catch(() => {});
-      } catch {}
-      try {
-        if ('speechSynthesis' in window) {
-          window.speechSynthesis.cancel();
-          const u = new SpeechSynthesisUtterance(' ');
-          u.volume = 0;
-          u.lang = 'ja-JP';
-          window.speechSynthesis.speak(u);
-        }
       } catch {}
       window.removeEventListener('click', unlock);
       window.removeEventListener('keydown', unlock);
